@@ -2,6 +2,7 @@
 setlocal
 title Reportes STG / CCU
 cd /d "%~dp0"
+set "SOLO_LOCAL=1"
 
 rem --- buscar Python ---
 set "PY="

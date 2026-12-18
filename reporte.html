@@ -165,6 +165,33 @@ td.obs{font-size:11.5px;line-height:1.35}
   .tbl-wrap{overflow-x:auto}
 }
 
+/* ---------- detalle interactivo ---------- */
+.kpi--link{cursor:pointer;position:relative;text-align:left;font:inherit;color:inherit;transition:.15s}
+.kpi--link:hover{border-color:var(--ccu-lime);background:#fbfdf5}
+.kpi--link:focus-visible{outline:2px solid #cfe3a6;outline-offset:2px}
+.kpi--link::after{content:"";position:absolute;right:13px;top:15px;width:6px;height:6px;
+  border-right:1.7px solid #9aa894;border-bottom:1.7px solid #9aa894;
+  transform:rotate(45deg);transition:transform .18s}
+.kpi--link[aria-expanded="true"]::after{transform:rotate(-135deg)}
+.detalles{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.detalle{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:#fff}
+.detalle__head{display:flex;align-items:baseline;gap:10px;padding:10px 14px;background:#f7f9f1;
+  border-bottom:1px solid var(--line);font-size:11px;font-weight:750;letter-spacing:.09em;
+  text-transform:uppercase;color:var(--ccu-dark)}
+.detalle__head .n{font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted);font-size:11.5px}
+.detalle table{font-size:12px;table-layout:fixed}
+.detalle thead th{padding-top:9px;font-size:9px}
+.detalle tbody td{padding:8px 10px}
+.detalle tbody tr:last-child td{border-bottom:none}
+.sin-devolver{color:var(--crit);font-weight:600}
+.vacio{padding:16px;text-align:center;font-size:12px;color:var(--muted);margin:0}
+.buscar{position:relative;flex:1;max-width:330px}
+.buscar input{width:100%;font:inherit;font-size:13px;padding:8px 12px 8px 33px;border-radius:9px;
+  border:1px solid var(--line);background:#fff;color:var(--ink)}
+.buscar input:focus{outline:2px solid #cfe3a6;outline-offset:1px;border-color:var(--ccu-lime)}
+.buscar svg{position:absolute;left:11px;top:50%;transform:translateY(-50%);width:14px;height:14px;
+  color:var(--muted);pointer-events:none}
+
 @page{size:A4;margin:12mm}
 @media print{
   body{background:#fff;padding:0;font-size:11pt}
@@ -175,6 +202,7 @@ td.obs{font-size:11.5px;line-height:1.35}
   .kpi__value{font-size:27px}
   .kpi--ok .kpi__value{font-size:20px}
   .toolbar{display:none}
+  .detalles{display:none !important}
   .sheet{box-shadow:none;border-radius:0;max-width:none}
   .pad{padding:0}
   section{margin-top:16px;break-inside:avoid}
@@ -186,6 +214,10 @@ td.obs{font-size:11.5px;line-height:1.35}
 <body>
 
 <div class="toolbar">
+  <div class="buscar">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m16.4 16.4 4 4"/></svg>
+    <input id="q" type="search" placeholder="Buscar por código, TRF o nombre…" autocomplete="off">
+  </div>
   <a class="btn" href="/">← Fotos</a>
   <button class="btn btn--primary" onclick="window.print()">Imprimir / PDF</button>
 </div>
@@ -214,6 +246,7 @@ td.obs{font-size:11.5px;line-height:1.35}
       </div>
       <div class="kpis" id="kpis"></div>
       <div class="pasillos" id="pasillos"></div>
+      <div class="detalles" id="detalles"></div>
     </section>
 
     <section class="panel">
@@ -271,7 +304,8 @@ const DATA = {
     { serie: "EP35071",    codigo: "RA71",  nombre: "BENJAMIN GUEVARA",  observacion: "Sin observaciones", fecha: "2026-11-16", hora: "07:36:32", empresa: "HUMAN-NET" },
     { serie: "EP35114",    codigo: "RA114", nombre: "Jonathan Miranda",  observacion: "Sin observaciones", fecha: "2026-11-20", hora: "00:12:39", empresa: "TCCU" },
     { serie: "278TBB2972", codigo: "RA110", nombre: "Cristhopher Kalusa", observacion: "Sin observaciones", fecha: "2026-11-24", hora: "21:52:38", empresa: "SAEP" }
-  ]
+  ],
+  base: []
 };
 
 const ICONS = {
@@ -303,20 +337,79 @@ const parseDate = iso => { const [y, m, d] = iso.split("-").map(Number); return 
 const daysBetween = (from, to) => Math.round((parseDate(to) - parseDate(from)) / 86400000);
 const fmtDate = iso => { if (!iso) return "—"; const [y, m, d] = iso.split("-"); return `${d}/${m}/${y}`; };
 
+/* "2026-12-17 22:38:28" -> "17/12 · 22:38" */
+const fmtSello = v => {
+  if (!v) return "—";
+  const m = String(v).match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  if (!m) return String(v);
+  return `${m[3]}/${m[2]} · ${m[4]}:${m[5]}`;
+};
+
+/* ---------- datos derivados de la base ---------- */
+function derivar() {
+  const base = Array.isArray(DATA.base) ? DATA.base : [];
+  const equipos = base.filter(r => /capturador/i.test(r.equipo || ""));
+  const radios = base.filter(r => /radio/i.test(r.tipo || "") || /grua/i.test(r.equipo || ""));
+  const pendientes = base.filter(r => !r.recepcion);
+  return { base, equipos, radios, pendientes, hayBase: base.length > 0 };
+}
+
+const norm = s => String(s || "").toLowerCase()
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
+function coincide(r, q) {
+  const campos = [r.codigo, r.serie, r.persona || r.nombre, r.empresa, r.tipo, r.equipo];
+  return campos.some(c => norm(c).includes(q));
+}
+
+/* ---------- tablas de detalle ---------- */
+const COLS_DETALLE = ["Código", "Persona", "Empresa", "Entrega", "Recepción"];
+
+function filaDetalle(r) {
+  return `<tr>
+    <td class="serie">${r.codigo || "—"}</td>
+    <td class="nombre">${titleCase(r.persona || r.nombre || "")}</td>
+    <td>${chip(r.empresa)}</td>
+    <td>${fmtSello(r.entrega || (r.fecha ? r.fecha + " " + (r.hora || "") : ""))}</td>
+    <td class="${r.recepcion ? "" : "sin-devolver"}">${r.recepcion ? fmtSello(r.recepcion) : "sin devolución"}</td>
+  </tr>`;
+}
+
+function panelDetalle(id, titulo, filas, nota) {
+  const cuerpo = filas.length
+    ? `<div class="tbl-wrap"><table><colgroup>
+         <col style="width:16%"><col style="width:32%"><col style="width:18%">
+         <col style="width:17%"><col style="width:17%"></colgroup>
+         <thead><tr>${COLS_DETALLE.map(c => `<th scope="col">${c}</th>`).join("")}</tr></thead>
+         <tbody>${filas.map(filaDetalle).join("")}</tbody></table></div>`
+    : `<p class="vacio">Sin detalle en este reporte.</p>`;
+  return `<div class="detalle" id="${id}">
+    <div class="detalle__head">${titulo}<span class="n">${filas.length} ${filas.length === 1 ? "registro" : "registros"}${nota ? " · " + nota : ""}</span></div>
+    ${cuerpo}
+  </div>`;
+}
+
+/* ---------- render ---------- */
 function render() {
+  const { equipos, radios, pendientes, hayBase } = derivar();
+
   document.getElementById("eyebrow").textContent = DATA.eyebrow || "";
   document.getElementById("titulo").textContent = DATA.titulo || "";
   document.getElementById("meta").innerHTML =
     `<span><i>${ICONS.cal}</i> <b>${DATA.fecha || ""}</b></span>` +
     `<span><i>${ICONS.user}</i> <b>${DATA.responsable || ""}</b></span>`;
 
+  const nEquipos = DATA.equiposAsignados ?? equipos.length;
+  const nRadios = DATA.radiosAsignadas ?? radios.length;
+
   document.getElementById("kpis").innerHTML = [
     { label: "Estado picking", value: DATA.estadoPicking, note: "Cierre del turno", icon: ICONS.check, cls: "kpi--ok" },
-    { label: "Equipos", value: DATA.equiposAsignados, note: "Equipos de picking asignados al turno", icon: ICONS.box },
-    { label: "Radios", value: DATA.radiosAsignadas, note: "Radios asignadas al turno", icon: ICONS.radio },
+    { label: "Equipos", value: nEquipos, note: "Equipos de picking asignados al turno", icon: ICONS.box, detalle: "equipos" },
+    { label: "Radios", value: nRadios, note: "Radios asignadas al turno", icon: ICONS.radio, detalle: "radios" },
     { label: "Término picking", value: (DATA.recepcionEquipos || "").replace(" AM", "<small>AM</small>"), note: "Hora de término del picking Turno C", icon: ICONS.clock }
   ].map(k => `
-    <article class="kpi ${k.cls || ""}">
+    <article class="kpi ${k.cls || ""} ${k.detalle ? "kpi--link" : ""}"
+             ${k.detalle ? `data-detalle="${k.detalle}" role="button" tabindex="0" aria-expanded="false" title="Ver detalle"` : ""}>
       <div class="kpi__top">${k.icon}<span class="kpi__label">${k.label}</span></div>
       <div class="kpi__value">${k.value ?? "—"}</div>
       <div class="kpi__note">${k.note}</div>
@@ -330,19 +423,21 @@ function render() {
       <span class="pasillo__val">${chip(p.empresa)}</span>
     </div>`).join("");
 
-  const filas = DATA.noDevueltos || [];
+  const filas = hayBase ? pendientes : (DATA.noDevueltos || []);
   document.getElementById("filas").innerHTML = filas.map(d => {
-    const dias = d.fecha ? daysBetween(d.fecha, DATA.fechaCorte) : null;
+    const fecha = d.fecha || (d.entrega ? String(d.entrega).slice(0, 10) : "");
+    const hora = d.hora || (d.entrega ? String(d.entrega).slice(11, 19) : "");
+    const dias = fecha ? daysBetween(fecha, DATA.fechaCorte) : null;
     const sev = dias === null ? "age--ok" : dias >= 10 ? "age--crit" : dias >= 5 ? "age--warn" : "age--ok";
     const edad = dias === null ? "—" : `${dias} ${dias === 1 ? "día" : "días"}`;
     return `<tr>
       <td class="serie">${d.serie || ""}</td>
       <td><span class="code">${d.codigo || "—"}</span></td>
-      <td class="nombre">${titleCase(d.nombre || "")}</td>
+      <td class="nombre">${titleCase(d.nombre || d.persona || "")}</td>
       <td>${chip(d.empresa)}</td>
-      <td>${fmtDate(d.fecha)}<div class="hora">${d.hora || ""}</div></td>
+      <td>${fmtDate(fecha)}<div class="hora">${hora}</div></td>
       <td><span class="age ${sev}"><i></i>${edad}</span></td>
-      <td class="obs muted">${d.observacion || ""}</td>
+      <td class="obs muted">${d.nota || d.observacion || "Sin observaciones"}</td>
     </tr>`;
   }).join("");
 
@@ -350,17 +445,81 @@ function render() {
     `${filas.length} ${filas.length === 1 ? "pendiente" : "pendientes"}`;
 
   document.getElementById("footnote").textContent = filas.length
-    ? `Antigüedad calculada al ${fmtDate(DATA.fechaCorte)}. ${filas.length} de ${DATA.equiposAsignados} equipos asignados siguen sin devolución.`
+    ? `Antigüedad calculada al ${fmtDate(DATA.fechaCorte)}. ${filas.length} de ${nEquipos} equipos asignados siguen sin devolución.`
     : `Sin equipos pendientes de devolución al ${fmtDate(DATA.fechaCorte)}.`;
   document.getElementById("fuente").textContent = "Fuente: informeSTG · noentrega — STG Chile / CCU";
   document.getElementById("generado").textContent = "Reporte de turno";
+
+  pintarDetalles();
+}
+
+/* ---------- paneles de detalle ---------- */
+let abierto = null;
+
+function pintarDetalles() {
+  const { equipos, radios } = derivar();
+  const cont = document.getElementById("detalles");
+  if (!cont) return;
+  let html = "";
+  const nota = filas => {
+    const personas = new Set(filas.map(r => norm(r.persona || r.nombre))).size;
+    return personas && personas !== filas.length ? `${personas} personas` : "";
+  };
+  if (abierto === "equipos") html = panelDetalle("det-equipos", "Equipos de picking", equipos, nota(equipos));
+  if (abierto === "radios") html = panelDetalle("det-radios", "Radios", radios, nota(radios));
+  cont.innerHTML = html;
+  document.querySelectorAll(".kpi--link").forEach(el => {
+    el.setAttribute("aria-expanded", String(el.dataset.detalle === abierto));
+  });
+}
+
+function alternar(nombre) {
+  abierto = abierto === nombre ? null : nombre;
+  const q = document.getElementById("q");
+  if (q) q.value = "";
+  pintarDetalles();
+}
+
+document.addEventListener("click", e => {
+  const card = e.target.closest(".kpi--link");
+  if (card) alternar(card.dataset.detalle);
+});
+document.addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.classList?.contains("kpi--link")) {
+    e.preventDefault();
+    alternar(e.target.dataset.detalle);
+  }
+});
+
+/* ---------- lupa ---------- */
+const buscador = document.getElementById("q");
+if (buscador) {
+  buscador.addEventListener("input", () => {
+    const q = norm(buscador.value.trim());
+    const cont = document.getElementById("detalles");
+    if (q.length < 2) { pintarDetalles(); return; }
+    const { equipos, radios, pendientes } = derivar();
+    const todos = [
+      ...equipos.map(r => ({ ...r, _t: "Equipo" })),
+      ...radios.map(r => ({ ...r, _t: "Radio" })),
+      ...pendientes.map(r => ({ ...r, _t: "Pendiente" }))
+    ];
+    const vistos = new Set();
+    const hits = todos.filter(r => {
+      if (!coincide(r, q)) return false;
+      const k = [r._t, r.codigo, r.persona, r.entrega].join("|");
+      if (vistos.has(k)) return false;
+      vistos.add(k);
+      return true;
+    });
+    cont.innerHTML = panelDetalle("det-busqueda", `Resultados para “${buscador.value.trim()}”`, hits);
+    document.querySelectorAll(".kpi--link").forEach(el => el.setAttribute("aria-expanded", "false"));
+  });
 }
 
 function aplicar(parcial) {
-  const nuevo = { ...DATA, ...parcial };
-  nuevo.pasillos = parcial.pasillos || DATA.pasillos;
-  nuevo.noDevueltos = parcial.noDevueltos || DATA.noDevueltos;
-  Object.assign(DATA, nuevo);
+  Object.assign(DATA, parcial);
+  if (!Array.isArray(DATA.base)) DATA.base = [];
   render();
 }
 
