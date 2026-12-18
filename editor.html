@@ -83,6 +83,24 @@ button:hover{background:#f4f5f2}
 .barra .msg.err{color:var(--crit);font-weight:600}
 .barra .spacer{flex:1}
 
+
+.resumen{margin-top:12px}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip-dato{display:inline-flex;align-items:baseline;gap:5px;font-size:12px;color:var(--ink-2);
+  background:#f4f7ec;border:1px solid #dde5cd;border-radius:999px;padding:4px 11px}
+.chip-dato strong{font-size:14px;font-weight:700;color:var(--ccu-dark)}
+.chip-dato em{font-style:normal;font-size:10.5px;color:var(--muted)}
+.vacio-base{font-size:12px;color:var(--muted);margin:8px 0 0}
+.tbl-wrap{margin-top:14px;border:1px solid var(--line-2);border-radius:9px;overflow:hidden}
+.sub-lg{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);
+  padding:8px 10px;background:#f7f9f1;border-bottom:1px solid var(--line-2)}
+table.mini{width:100%;border-collapse:collapse;font-size:12px}
+table.mini th{text-align:left;font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
+  padding:6px 10px;border-bottom:1px solid var(--line-2)}
+table.mini td{padding:6px 10px;border-bottom:1px solid #f1f3ea}
+table.mini tr:last-child td{border-bottom:0}
+.mono{font-family:'DejaVu Sans Mono',ui-monospace,monospace;font-size:11px}
+
 .preview-shell{width:100%;display:flex;justify-content:center}
 .preview-frame{transform-origin:top center;border:0;background:transparent}
 @media (max-width:980px){
@@ -164,20 +182,28 @@ button:hover{background:#f4f5f2}
     </fieldset>
 
     <fieldset>
-      <span class="lg">02 · Equipos no devueltos</span>
+      <span class="lg">02 · Base del turno</span>
       <div class="card">
-        <label for="pegar">Pegar desde Excel / Sheets (o subir CSV)</label>
-        <textarea id="pegar" placeholder="Numero Serie&#9;Cod. Interno&#9;Nombre&#9;Observacion&#9;Fecha&#9;Hora&#9;Empresa&#10;EP35071&#9;RA71&#9;BENJAMIN GUEVARA&#9;Sin Observaciones&#9;16/11/2026&#9;07:36:32&#9;HUMAN-NET"></textarea>
+        <label for="pegar">Pegar la base desde Excel / Sheets (o subir CSV)</label>
+        <textarea id="pegar" placeholder="Observaciones&#9;Asignacion&#9;Equipo&#9;Serie&#9;codigoInterno&#9;Asignado&#9;Empresa&#9;Cargo&#9;Turno&#9;Observacion&#9;Entrega&#9;Recepcion&#10;TRF&#9;500866&#9;Capturador&#9;S22063520101456&#9;T67&#9;Metelus Joseph&#9;Sin Empresa&#9;GRUA&#9;TURNO B&#9;&#9;17-12-2026 18:09&#9;18-12-2026 06:04"></textarea>
         <div class="row-actions">
-          <button class="btn-sm" id="btn-parse">Cargar filas pegadas</button>
+          <button class="btn-sm" id="btn-parse">Cargar base</button>
           <label class="btn-sm" style="display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:9px;padding:5px 10px;font-weight:500;margin:0;cursor:pointer">
             Subir CSV <input type="file" id="file" accept=".csv,.tsv,.txt" hidden>
           </label>
-          <button class="btn-sm" id="btn-add">+ Agregar equipo</button>
+          <button class="btn-sm" id="btn-limpiar">Limpiar base</button>
         </div>
-        <p class="hint">Copia la tabla del sistema y pégala tal cual: detecto las columnas por el encabezado (serie, código, nombre, observación, fecha, hora, empresa).</p>
+        <p class="hint">Copia el rango completo de la solapa <strong>DATOS</strong> (con encabezados) y pégalo acá. Detecto las columnas por nombre: Observaciones, Asignacion, Equipo, Serie, codigoInterno, Asignado, Empresa, Cargo, Turno, Entrega y Recepcion.</p>
 
-        <div class="filas" id="filas"></div>
+        <div class="resumen" id="resumen-base"></div>
+
+        <div class="tbl-wrap" id="wrap-pendientes" hidden>
+          <div class="sub-lg">Sin devolución en la base</div>
+          <table class="mini">
+            <thead><tr><th>Código</th><th>Persona</th><th>Empresa</th><th>Entrega</th></tr></thead>
+            <tbody id="pendientes"></tbody>
+          </table>
+        </div>
       </div>
     </fieldset>
 
@@ -202,118 +228,65 @@ const $ = id => document.getElementById(id);
 const MESES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
 const DIAS = ["domingo","lunes","martes","miércoles","jueves","viernes","sábado"];
 
-let filas = [];
+let base = [];
 let guardadoId = null;
+let autoEquipos = null;
+let autoRadios = null;
 
 /* ---------- utilidades ---------- */
-const normFecha = v => {
-  if (!v) return "";
-  const s = String(v).trim();
-  let m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
-  if (m) {
-    const y = m[3].length === 2 ? "20" + m[3] : m[3];
-    return `${y}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
-  }
-  m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (m) return `${m[1]}-${m[2].padStart(2,"0")}-${m[3].padStart(2,"0")}`;
-  return "";
-};
+const p2 = v => String(v).padStart(2, "0");
+const norm = s => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+
 const fmtLargo = iso => {
   if (!iso) return "";
   const [y, m, d] = iso.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
   return `${DIAS[dt.getUTCDay()]}, ${d} de ${MESES[m - 1]} de ${y}`;
 };
+
 const horaAmPm = v => {
   if (!v) return "";
   const [h, mi] = v.split(":").map(Number);
   const suf = h < 12 ? "AM" : "PM";
   const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${String(mi).padStart(2,"0")} ${suf}`;
+  return `${h12}:${p2(mi)} ${suf}`;
 };
 
-/* ---------- datos del formulario -> DATA ---------- */
-function datos() {
-  const fechaISO = $("fecha").value;
-  const turno = $("turno").value;
-  return {
-    eyebrow: `Turno ${turno} · Noche`,
-    titulo: `Observaciones Turno ${turno}`,
-    fecha: fmtLargo(fechaISO),
-    fechaCorte: fechaISO,
-    responsable: $("responsable").value.trim(),
-    estadoPicking: $("estado").value.trim() || "—",
-    recepcionEquipos: horaAmPm($("hora").value),
-    equiposAsignados: Number($("equipos").value || 0),
-    radiosAsignadas: Number($("radios").value || 0),
-    pasillos: [
-      { tipo: "LATA", empresa: $("lata").value.trim() },
-      { tipo: "PETO", empresa: $("peto").value.trim() }
-    ],
-    noDevueltos: filas
-      .filter(f => (f.serie || f.nombre || f.codigo))
-      .map(f => ({ ...f, fecha: normFecha(f.fecha) }))
-  };
-}
-
-let tPrev;
-function pintarPreview() {
-  clearTimeout(tPrev);
-  tPrev = setTimeout(() => {
-    const d = datos();
-    $("prev").contentWindow.postMessage({ type: "datos", payload: d }, "*");
-    $("cnt").textContent = `${d.noDevueltos.length} equipo(s) pendiente(s)`;
-  }, 120);
-}
-
-/* ---------- filas editables ---------- */
-const CAMPOS = [
-  ["serie", "N° serie", "EP35071"],
-  ["codigo", "Código", "RA71"],
-  ["nombre", "Nombre", "BENJAMIN GUEVARA"],
-  ["empresa", "Empresa", "HUMAN-NET"],
-  ["fecha", "Fecha", "16/11/2026"],
-  ["hora", "Hora", "07:36:32"],
-  ["observacion", "Observación", "Sin observaciones"]
-];
-
-function pintarFilas() {
-  const cont = $("filas");
-  if (!filas.length) {
-    cont.innerHTML = `<div class="empty">Sin equipos pendientes. Pega la tabla arriba o agrega uno.</div>`;
-    return;
+/* "17-12-2026 18:09" | "2026-12-17 18:09:54" -> "2026-12-17 18:09:54" */
+function normSello(v) {
+  if (v === null || v === undefined) return "";
+  const s = String(v).trim();
+  if (!s) return "";
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (m) return `${m[1]}-${p2(m[2])}-${p2(m[3])} ${p2(m[4])}:${m[5]}:${m[6] || "00"}`;
+  m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (m) {
+    const y = m[3].length === 2 ? "20" + m[3] : m[3];
+    return `${y}-${p2(m[2])}-${p2(m[1])} ${p2(m[4])}:${m[5]}:${m[6] || "00"}`;
   }
-  cont.innerHTML = filas.map((f, i) => `
-    <div class="fila">
-      ${CAMPOS.map(([k, etiqueta, ph]) => `<div class="f"><label>${etiqueta}</label><input data-i="${i}" data-k="${k}" value="${(f[k] || "").replace(/"/g, "&quot;")}" placeholder="${ph}"></div>`).join("")}
-      <button class="del" data-del="${i}" title="Quitar equipo">×</button>
-    </div>`).join("");
+  return s;
 }
 
-$("filas").addEventListener("input", e => {
-  const i = e.target.dataset.i, k = e.target.dataset.k;
-  if (i === undefined) return;
-  filas[i][k] = e.target.value;
-  pintarPreview();
-});
-$("filas").addEventListener("click", e => {
-  const i = e.target.dataset.del;
-  if (i === undefined) return;
-  filas.splice(Number(i), 1);
-  pintarFilas(); pintarPreview();
-});
+const fmtSello = v => {
+  const m = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+  return m ? `${m[3]}/${m[2]} · ${m[4]}:${m[5]}` : (v || "—");
+};
 
-/* ---------- parseo de tabla pegada ---------- */
-const CLAVES = [
-  ["serie", /serie|serial|n[°º]?\s*serie/i],
+/* ---------- parseo de la base ---------- */
+const COLS_BASE = [
+  ["tipo", /^observaciones$/i],
+  ["nota", /^observaci[oó]n$/i],
+  ["asignacion", /^asignac/i],
+  ["equipo", /^equipo/i],
+  ["serie", /serie|serial/i],
   ["codigo", /c[oó]d|interno/i],
-  ["nombre", /nombre|usuario|responsable/i],
-  ["observacion", /observ/i],
-  ["fecha", /fecha/i],
-  ["hora", /hora/i],
-  ["empresa", /empresa|contratista/i]
+  ["persona", /^asignado|nombre|usuario/i],
+  ["empresa", /empresa/i],
+  ["cargo", /cargo/i],
+  ["turno", /turno/i],
+  ["entrega", /entrega|solicitud|pedido/i],
+  ["recepcion", /recepci[oó]n|devoluc/i]
 ];
-const ORDEN = ["serie", "codigo", "nombre", "observacion", "fecha", "hora", "empresa"];
 
 function dividir(linea, delim) {
   const out = [];
@@ -332,132 +305,179 @@ function dividir(linea, delim) {
   return out.map(v => v.trim());
 }
 
-const ES_FECHA = v => /^\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}$/.test(v) || /^\d{4}-\d{1,2}-\d{1,2}$/.test(v);
-const ES_HORA = v => /^\d{1,2}:\d{2}(:\d{2})?$/.test(v);
-
-// orden en que se resuelven las columnas cuando no hay encabezado
-const PRIORIDAD = ["fecha", "hora", "empresa", "observacion", "serie", "codigo", "nombre"];
-
-function detectarColumnas(crudas) {
-  const ancho = Math.max(...crudas.map(f => f.length));
-  const cols = [...Array(ancho).keys()].map(i => crudas.map(f => (f[i] || "").trim()).filter(Boolean));
-  const puntaje = {
-    fecha: c => c.filter(ES_FECHA).length,
-    hora: c => c.filter(ES_HORA).length,
-    empresa: c => 2 * c.filter(v => /^(human-?net|tccu|saep)$/i.test(v)).length
-                  + c.filter(v => /^[A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ\-& ]{2,}$/.test(v) && !/\d/.test(v)).length,
-    observacion: c => 3 * c.filter(v => /observ/i.test(v)).length,
-    codigo: c => c.filter(v => /^[A-Za-z]{1,3}\d{1,4}$/.test(v)).length,
-    nombre: c => c.filter(v => /^[A-Za-zÁÉÍÓÚÑáéíóúñ' ]{4,}$/.test(v) && v.includes(" ")).length,
-    serie: c => c.filter(v => /^[A-Za-z0-9]{3,}$/.test(v) && /\d/.test(v) && /[A-Za-z]/.test(v)).length
-  };
-  const usadas = new Set();
-  const mapa = {};
-  const largo = cols.map(c => c.length ? c.reduce((a, v) => a + v.length, 0) / c.length : 0);
-  for (const campo of PRIORIDAD) {
-    let mejor = -1, idx = -1, largoMejor = 0;
-    cols.forEach((c, i) => {
-      if (usadas.has(i)) return;
-      const p = puntaje[campo](c);
-      // a igual puntaje gana la columna con valores mas largos (serie antes que codigo)
-      if (p > mejor || (p === mejor && p > 0 && largo[i] > largoMejor)) {
-        mejor = p; idx = i; largoMejor = largo[i];
-      }
-    });
-    if (idx >= 0 && mejor > 0) { mapa[idx] = campo; usadas.add(idx); }
-  }
-  // ninguna columna queda sin destino: preferimos mostrar de mas a perder datos
-  const faltan = ORDEN.filter(k => !Object.values(mapa).includes(k));
-  cols.forEach((_, i) => {
-    if (!usadas.has(i) && faltan.length) { mapa[i] = faltan.shift(); usadas.add(i); }
-  });
-  return { mapa, detectado: usadas.size >= 3 };
-}
-
-function parseTabla(texto) {
+function parseBase(texto) {
   const lineas = texto.split(/\r?\n/).filter(l => l.trim());
-  if (!lineas.length) return { filas: [], detectado: true };
+  if (!lineas.length) return { filas: [], detectado: false, columnas: 0 };
 
   const delim = lineas[0].includes("\t") ? "\t" : lineas[0].includes(";") ? ";" : ",";
   const crudas = lineas.map(l => dividir(l, delim));
 
-  // 1) encabezado reconocible por nombre de columna
-  const primera = crudas[0].map(c => c.toLowerCase());
-  const aciertos = primera.filter(c => CLAVES.some(([, re]) => re.test(c))).length;
-  let mapa = null;
-  let desde = 0;
-  if (aciertos >= 2) {
-    mapa = {};
-    primera.forEach((c, i) => {
-      const clave = (CLAVES.find(([, re]) => re.test(c)) || [null])[0];
-      if (clave) mapa[i] = clave;
-    });
-    desde = 1;
+  const cabecera = crudas[0].map(c => c.toLowerCase());
+  const mapa = {};
+  let aciertos = 0;
+  cabecera.forEach((c, i) => {
+    const col = COLS_BASE.find(([, re]) => re.test(c));
+    if (col) { mapa[col[0]] = i; aciertos++; }
+  });
+  if (aciertos < 4) return { filas: [], detectado: false, columnas: aciertos };
+
+  const filas = [];
+  for (const c of crudas.slice(1)) {
+    const fila = {};
+    Object.entries(mapa).forEach(([k, i]) => { fila[k] = (c[i] || "").trim(); });
+    if (!fila.codigo && !fila.serie && !fila.persona) continue;
+    if (!fila.equipo && !fila.tipo) continue;
+    fila.entrega = normSello(fila.entrega);
+    fila.recepcion = normSello(fila.recepcion);
+    filas.push(fila);
   }
-
-  // 2) sin encabezado: deducir por contenido
-  let detectado = true;
-  if (!mapa) {
-    const det = detectarColumnas(crudas);
-    mapa = det.mapa;
-    detectado = det.detectado;
-    if (!detectado) {
-      mapa = {};
-      ORDEN.forEach((k, i) => { mapa[i] = k; });
-    }
-  }
-
-  const filas = crudas.slice(desde).map(c => {
-    const o = {};
-    Object.entries(mapa).forEach(([i, k]) => { o[k] = (c[Number(i)] || "").trim(); });
-    return o;
-  }).filter(o => Object.values(o).some(v => v));
-
-  return { filas, detectado };
+  return { filas, detectado: true, columnas: aciertos };
 }
 
-$("btn-parse").onclick = () => {
-  const { filas: nuevas, detectado } = parseTabla($("pegar").value);
-  if (!nuevas.length) return aviso("No encontré filas en el texto pegado.", "err");
-  filas = filas.concat(nuevas);
-  $("pegar").value = "";
-  pintarFilas(); pintarPreview();
-  aviso(detectado
-    ? `${nuevas.length} fila(s) cargada(s). Revisa que las columnas calcen.`
-    : `${nuevas.length} fila(s) cargada(s) con el orden por defecto. Revisa las columnas.`,
-    detectado ? "ok" : "err");
+/* ---------- datos derivados ---------- */
+/* solo los capturadores T01..T60 son equipos de picking */
+const esPicking = codigo => {
+  const m = String(codigo || "").trim().toUpperCase().match(/^T0*(\d+)$/);
+  return !!m && Number(m[1]) >= 1 && Number(m[1]) <= 60;
 };
 
-$("file").onchange = async e => {
-  const f = e.target.files[0];
-  if (!f) return;
-  const txt = await f.text();
-  const { filas: nuevas, detectado } = parseTabla(txt);
-  if (!nuevas.length) return aviso("El archivo no tiene filas reconocibles.", "err");
-  filas = filas.concat(nuevas);
-  pintarFilas(); pintarPreview();
-  aviso(`${nuevas.length} fila(s) desde ${f.name}${detectado ? "" : " (orden por defecto, revisa las columnas)"}.`,
-        detectado ? "ok" : "err");
-  e.target.value = "";
-};
+function derivar() {
+  const equipos = base.filter(r => /capturador/i.test(r.equipo || "") && esPicking(r.codigo));
+  const radios = base.filter(r => /radio/i.test(r.tipo || "") || /grua/i.test(r.equipo || ""));
+  const pendientes = base.filter(r => !r.recepcion);
+  const personas = rows => new Set(rows.map(r => norm(r.persona))).size;
+  return {
+    equipos, radios, pendientes,
+    nEquipos: equipos.length, nRadios: radios.length,
+    pEquipos: personas(equipos), pRadios: personas(radios)
+  };
+}
 
-$("btn-add").onclick = () => {
-  filas.push({ serie: "", codigo: "", nombre: "", empresa: "", fecha: $("fecha").value || "", hora: "", observacion: "Sin observaciones" });
-  pintarFilas(); pintarPreview();
-};
+/* ---------- datos del formulario -> DATA ---------- */
+function datos() {
+  const fechaISO = $("fecha").value;
+  const turno = $("turno").value;
+  const { pendientes } = derivar();
+  return {
+    eyebrow: `Turno ${turno} · Noche`,
+    titulo: `Observaciones Turno ${turno}`,
+    fecha: fmtLargo(fechaISO),
+    fechaCorte: fechaISO,
+    responsable: $("responsable").value.trim(),
+    estadoPicking: $("estado").value.trim() || "—",
+    recepcionEquipos: horaAmPm($("hora").value),
+    equiposAsignados: Number($("equipos").value || 0),
+    radiosAsignadas: Number($("radios").value || 0),
+    pasillos: [
+      { tipo: "LATA", empresa: $("lata").value.trim() },
+      { tipo: "PETO", empresa: $("peto").value.trim() }
+    ],
+    noDevueltos: pendientes.map(r => ({
+      serie: r.serie, codigo: r.codigo, nombre: r.persona, empresa: r.empresa,
+      fecha: (r.entrega || "").slice(0, 10), hora: (r.entrega || "").slice(11, 19),
+      observacion: r.nota || "Sin observaciones"
+    })),
+    base
+  };
+}
 
-/* ---------- guardar ---------- */
+let tPrev;
+function pintarPreview() {
+  clearTimeout(tPrev);
+  tPrev = setTimeout(() => {
+    const d = datos();
+    $("prev").contentWindow.postMessage({ type: "datos", payload: d }, "*");
+    $("cnt").textContent = base.length
+      ? `${base.length} filas en la base · ${d.noDevueltos.length} sin devolución`
+      : "Sin base cargada";
+  }, 120);
+}
+
+/* ---------- resumen de la base ---------- */
+function pintarBase() {
+  const { equipos, radios, pendientes, nEquipos, nRadios, pEquipos, pRadios } = derivar();
+  const cont = $("resumen-base");
+
+  if (!base.length) {
+    cont.innerHTML = `<p class="vacio-base">Todavía no hay base cargada.</p>`;
+    $("wrap-pendientes").hidden = true;
+    return;
+  }
+
+  const chip = (n, etiqueta, extra) =>
+    `<span class="chip-dato"><strong>${n}</strong> ${etiqueta}${extra ? `<em>${extra}</em>` : ""}</span>`;
+
+  cont.innerHTML = `
+    <div class="chips">
+      ${chip(base.length, "filas")}
+      ${chip(nEquipos, "equipos", pEquipos !== nEquipos ? `${pEquipos} personas` : "")}
+      ${chip(nRadios, "radios", pRadios !== nRadios ? `${pRadios} personas` : "")}
+      ${chip(pendientes.length, "sin devolución")}
+    </div>`;
+
+  const filas = $("pendientes");
+  filas.innerHTML = pendientes.length
+    ? pendientes.map(r => `<tr>
+        <td class="mono">${r.codigo || "—"}</td>
+        <td>${r.persona || ""}</td>
+        <td>${r.empresa || ""}</td>
+        <td class="mono">${fmtSello(r.entrega)}</td>
+      </tr>`).join("")
+    : `<tr><td colspan="4" class="vacio-base">Todo devuelto.</td></tr>`;
+  $("wrap-pendientes").hidden = false;
+
+  // prellenar los contadores solo si el usuario no los cambió a mano
+  const eq = $("equipos"), rd = $("radios");
+  if (autoEquipos === null || eq.value === String(autoEquipos)) { eq.value = nEquipos; autoEquipos = nEquipos; }
+  if (autoRadios === null || rd.value === String(autoRadios)) { rd.value = nRadios; autoRadios = nRadios; }
+}
+
+/* ---------- acciones ---------- */
 function aviso(txt, tipo) {
   const m = $("msg");
   m.textContent = txt;
   m.className = "msg " + (tipo || "");
 }
 
+function cargarBase(texto, origen) {
+  const { filas, detectado, columnas } = parseBase(texto);
+  if (!detectado) {
+    return aviso("No reconocí las columnas de la base. Pega el rango con sus encabezados (Observaciones, Equipo, Asignado, Entrega, Recepcion…).", "err");
+  }
+  if (!filas.length) return aviso("El texto no tiene filas con datos.", "err");
+  base = filas;
+  autoEquipos = null; autoRadios = null;
+  pintarBase();
+  pintarPreview();
+  aviso(`${filas.length} filas cargadas${origen ? " desde " + origen : ""} · ${columnas} columnas reconocidas.`, "ok");
+}
+
+$("btn-parse").onclick = () => {
+  if (!$("pegar").value.trim()) return aviso("Pega primero la base.", "err");
+  cargarBase($("pegar").value);
+  $("pegar").value = "";
+};
+
+$("file").onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  cargarBase(await f.text(), f.name);
+  e.target.value = "";
+};
+
+$("btn-limpiar").onclick = () => {
+  if (base.length && !confirm("¿Vaciar la base cargada?")) return;
+  base = []; autoEquipos = null; autoRadios = null;
+  pintarBase(); pintarPreview();
+  aviso("Base vaciada.", "");
+};
+
+/* ---------- guardar ---------- */
 $("btn-save").onclick = async () => {
   const d = datos();
   if (!d.fechaCorte) return aviso("Falta la fecha del turno.", "err");
-  if (!d.noDevueltos.length &&
-      !confirm("No hay equipos pendientes cargados.\n¿Guardar el reporte así?")) {
+  if (!d.noDevueltos.length && base.length &&
+      !confirm("La base no tiene equipos sin devolución.\n¿Guardar el reporte así?")) {
     return aviso("Guardado cancelado.", "err");
   }
   aviso("Guardando…");
@@ -505,13 +525,12 @@ async function init() {
     if (r.ok) { d = await r.json(); guardadoId = id; }
   }
   if (!d) {
-    const hoy = new Date();
     d = {
-      fechaCorte: hoy.toISOString().slice(0, 10),
-      turno: "C", responsable: "Freddy Pérez Toro", estadoPicking: "Finalizado",
-      recepcionEquipos: "7:45 AM", equiposAsignados: 41, radiosAsignadas: 41,
-      pasillos: [{ tipo: "LATA", empresa: "SAEP" }, { tipo: "PETO", empresa: "HUMAN-NET" }],
-      noDevueltos: []
+      fechaCorte: new Date().toISOString().slice(0, 10),
+      titulo: "Observaciones Turno C", responsable: "Freddy Pérez Toro", estadoPicking: "Finalizado",
+      recepcionEquipos: "8:18 AM", equiposAsignados: "", radiosAsignadas: "",
+      pasillos: [{ tipo: "LATA", empresa: "HUMAN-NET" }, { tipo: "PETO", empresa: "SAEP" }],
+      base: []
     };
   }
   $("fecha").value = d.fechaCorte || "";
@@ -527,15 +546,15 @@ async function init() {
     let h = Number(m[1]);
     if (m[3] && /pm/i.test(m[3]) && h < 12) h += 12;
     if (m[3] && /am/i.test(m[3]) && h === 12) h = 0;
-    $("hora").value = `${String(h).padStart(2, "0")}:${m[2]}`;
+    $("hora").value = `${p2(h)}:${m[2]}`;
   }
-  filas = (d.noDevueltos || []).map(f => ({ ...f, fecha: f.fecha ? f.fecha.split("-").reverse().join("/") : "" }));
-  pintarFilas();
+  base = Array.isArray(d.base) ? d.base : [];
+  autoEquipos = d.equiposAsignados ?? null;
+  autoRadios = d.radiosAsignadas ?? null;
+  pintarBase();
   escalarPreview();
   const marco = $("prev");
-  const enviar = () => marco.contentWindow.postMessage({ type: "datos", payload: datos() }, "*");
-  if (marco.contentDocument && marco.contentDocument.readyState === "complete") setTimeout(enviar, 200);
-  marco.addEventListener("load", () => setTimeout(enviar, 100));
+  marco.addEventListener("load", () => setTimeout(() => marco.contentWindow.postMessage({ type: "datos", payload: datos() }, "*"), 120));
   pintarPreview();
 }
 init();

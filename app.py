@@ -420,7 +420,9 @@ if __name__ == "__main__":
     print("Cierra esta ventana para apagar el servidor.", flush=True)
     threading.Timer(1.0, lambda: abrir_navegador(url)).start()
     try:
-        ThreadingHTTPServer(("127.0.0.1", PUERTO_ACTUAL), Handler).serve_forever()
+        # en el PC escucha solo local (SOLO_LOCAL=1); en contenedor necesita 0.0.0.0
+        host = "127.0.0.1" if os.environ.get("SOLO_LOCAL") else "0.0.0.0"
+        ThreadingHTTPServer((host, PUERTO_ACTUAL), Handler).serve_forever()
     except KeyboardInterrupt:
         print("\nchao", flush=True)
     except OSError as exc:
