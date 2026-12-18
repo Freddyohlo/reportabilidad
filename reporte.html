@@ -451,7 +451,8 @@ function render() {
     `${filas.length} ${filas.length === 1 ? "pendiente" : "pendientes"}`;
 
   document.getElementById("footnote").textContent = filas.length
-    ? `Antigüedad calculada al ${fmtDate(DATA.fechaCorte)}. ${filas.length} de ${nEquipos} equipos asignados siguen sin devolución.`
+    ? `${filas.length} ${filas.length === 1 ? "equipo" : "equipos"} sin devolución al ${fmtDate(DATA.fechaCorte)}`
+      + ` · ${nEquipos} equipos de picking asignados en el turno.`
     : `Sin equipos pendientes de devolución al ${fmtDate(DATA.fechaCorte)}.`;
   document.getElementById("fuente").textContent = "Fuente: informeSTG · noentrega — STG Chile / CCU";
   document.getElementById("generado").textContent = "Reporte de turno";
