@@ -346,9 +346,15 @@ const fmtSello = v => {
 };
 
 /* ---------- datos derivados de la base ---------- */
+/* solo los capturadores T01..T60 son equipos de picking */
+const esPicking = codigo => {
+  const m = String(codigo || "").trim().toUpperCase().match(/^T0*(\d+)$/);
+  return !!m && Number(m[1]) >= 1 && Number(m[1]) <= 60;
+};
+
 function derivar() {
   const base = Array.isArray(DATA.base) ? DATA.base : [];
-  const equipos = base.filter(r => /capturador/i.test(r.equipo || ""));
+  const equipos = base.filter(r => /capturador/i.test(r.equipo || "") && esPicking(r.codigo));
   const radios = base.filter(r => /radio/i.test(r.tipo || "") || /grua/i.test(r.equipo || ""));
   const pendientes = base.filter(r => !r.recepcion);
   return { base, equipos, radios, pendientes, hayBase: base.length > 0 };
@@ -404,7 +410,7 @@ function render() {
 
   document.getElementById("kpis").innerHTML = [
     { label: "Estado picking", value: DATA.estadoPicking, note: "Cierre del turno", icon: ICONS.check, cls: "kpi--ok" },
-    { label: "Equipos", value: nEquipos, note: "Equipos de picking asignados al turno", icon: ICONS.box, detalle: "equipos" },
+    { label: "Equipos", value: nEquipos, note: "Equipos de picking T01–T60 asignados", icon: ICONS.box, detalle: "equipos" },
     { label: "Radios", value: nRadios, note: "Radios asignadas al turno", icon: ICONS.radio, detalle: "radios" },
     { label: "Término picking", value: (DATA.recepcionEquipos || "").replace(" AM", "<small>AM</small>"), note: "Hora de término del picking Turno C", icon: ICONS.clock }
   ].map(k => `
@@ -465,7 +471,7 @@ function pintarDetalles() {
     const personas = new Set(filas.map(r => norm(r.persona || r.nombre))).size;
     return personas && personas !== filas.length ? `${personas} personas` : "";
   };
-  if (abierto === "equipos") html = panelDetalle("det-equipos", "Equipos de picking", equipos, nota(equipos));
+  if (abierto === "equipos") html = panelDetalle("det-equipos", "Equipos de picking T01–T60", equipos, nota(equipos));
   if (abierto === "radios") html = panelDetalle("det-radios", "Radios", radios, nota(radios));
   cont.innerHTML = html;
   document.querySelectorAll(".kpi--link").forEach(el => {

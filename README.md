@@ -51,7 +51,8 @@ Empresa · Cargo · Turno · Observacion · Entrega · Recepcion
 
 Con eso calcula sola:
 
-- **Equipos de picking** y **radios** (personas distintas; los cambios de equipo no se cuentan doble).
+- **Equipos de picking**: solo los capturadores **T01 a T60** (cada capturador lleva su impresora).
+- **Radios**: todas las filas de tipo Radio / Grúa.
 - **Equipos no devueltos**: las filas sin `Recepcion`, con su hora de entrega y la antigüedad.
 - Los contadores quedan prellenados pero se pueden corregir a mano.
 

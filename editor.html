@@ -335,12 +335,22 @@ function parseBase(texto) {
 }
 
 /* ---------- datos derivados ---------- */
+/* solo los capturadores T01..T60 son equipos de picking */
+const esPicking = codigo => {
+  const m = String(codigo || "").trim().toUpperCase().match(/^T0*(\d+)$/);
+  return !!m && Number(m[1]) >= 1 && Number(m[1]) <= 60;
+};
+
 function derivar() {
-  const equipos = base.filter(r => /capturador/i.test(r.equipo || ""));
+  const equipos = base.filter(r => /capturador/i.test(r.equipo || "") && esPicking(r.codigo));
   const radios = base.filter(r => /radio/i.test(r.tipo || "") || /grua/i.test(r.equipo || ""));
   const pendientes = base.filter(r => !r.recepcion);
   const personas = rows => new Set(rows.map(r => norm(r.persona))).size;
-  return { equipos, radios, pendientes, nEquipos: personas(equipos), nRadios: personas(radios) };
+  return {
+    equipos, radios, pendientes,
+    nEquipos: equipos.length, nRadios: radios.length,
+    pEquipos: personas(equipos), pRadios: personas(radios)
+  };
 }
 
 /* ---------- datos del formulario -> DATA ---------- */
@@ -385,7 +395,7 @@ function pintarPreview() {
 
 /* ---------- resumen de la base ---------- */
 function pintarBase() {
-  const { equipos, radios, pendientes, nEquipos, nRadios } = derivar();
+  const { equipos, radios, pendientes, nEquipos, nRadios, pEquipos, pRadios } = derivar();
   const cont = $("resumen-base");
 
   if (!base.length) {
@@ -400,8 +410,8 @@ function pintarBase() {
   cont.innerHTML = `
     <div class="chips">
       ${chip(base.length, "filas")}
-      ${chip(nEquipos, "equipos", equipos.length !== nEquipos ? `${equipos.length} asignaciones` : "")}
-      ${chip(nRadios, "radios", radios.length !== nRadios ? `${radios.length} asignaciones` : "")}
+      ${chip(nEquipos, "equipos", pEquipos !== nEquipos ? `${pEquipos} personas` : "")}
+      ${chip(nRadios, "radios", pRadios !== nRadios ? `${pRadios} personas` : "")}
       ${chip(pendientes.length, "sin devolución")}
     </div>`;
 
